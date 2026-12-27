@@ -1,0 +1,123 @@
+﻿import { redirect } from "next/navigation";
+import { getSessionUser } from "@/lib/auth";
+import getDb, { hashPassword, verifyPassword } from "@/lib/db";
+import { revalidatePath } from "next/cache";
+
+
+async function updateProfile(formData: FormData) {
+  "use server";
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+  const name = String(formData.get("name") || "").trim();
+  const phone = String(formData.get("phone") || "").trim();
+  const payout_phone = String(formData.get("payout_phone") || "").trim();
+  const business_name = String(formData.get("business_name") || "").trim();
+  const business_address = String(formData.get("business_address") || "").trim();
+  if (!name || !phone) return;
+  const db = await getDb();
+  await db.prepare("UPDATE users SET name=?, phone=?, payout_phone=?, business_name=?, business_address=? WHERE id=?")
+    .run(name, phone, payout_phone || null, business_name || null, business_address || null, user.id);
+  revalidatePath("/dashboard/settings");
+}
+
+async function updatePassword(formData: FormData) {
+  "use server";
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+  const current = String(formData.get("current") || "");
+  const next = String(formData.get("next") || "");
+  if (next.length < 10 || !/[A-Za-z]/.test(next) || !/[0-9]/.test(next)) return;
+  const db = await getDb();
+  const row = await db.prepare("SELECT password_hash FROM users WHERE id=?").get(user.id) as {password_hash:string}|undefined;
+  if (!row || !verifyPassword(current, row.password_hash)) return;
+  await db.prepare("UPDATE users SET password_hash=? WHERE id=?").run(hashPassword(next), user.id);
+  revalidatePath("/dashboard/settings");
+}
+
+export default async function SettingsPage() {
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+  const db = await getDb();
+  const full = (await db.prepare("SELECT * FROM users WHERE id=?").get(user.id)) as any;
+
+  return (
+    <div>
+      <div style={{marginBottom:22}}>
+        <h1 style={{fontSize:28, fontWeight:800, margin:"0 0 6px", letterSpacing:"-0.02em"}}>Settings</h1>
+        <p className="muted" style={{margin:0}}>Manage your account and business details.</p>
+      </div>
+
+      <div className="grid-2">
+        <div className="card">
+          <h3 style={{margin:"0 0 16px", fontSize:18, fontWeight:700}}>Business profile</h3>
+          <form action={updateProfile}>
+            <div className="input-row">
+              <label htmlFor="name">Full name</label>
+              <input id="name" name="name" defaultValue={full.name} required />
+            </div>
+            <div className="input-row">
+              <label htmlFor="email">Email (read-only)</label>
+              <input id="email" value={full.email} disabled />
+            </div>
+            <div className="input-row">
+              <label htmlFor="phone">Registered phone number (receives OTP)</label>
+              <input id="phone" name="phone" defaultValue={full.phone} required />
+            </div>
+            <div className="input-row">
+              <label htmlFor="payout_phone">Payout phone number (receives payouts)</label>
+              <input id="payout_phone" name="payout_phone" defaultValue={full.payout_phone || ""} placeholder="07XXXXXXXX" />
+              <div className="input-hint">This number will be used as the default destination when you make payouts. OTP confirmation is sent to your registered phone.</div>
+            </div>
+            <div className="input-row">
+              <label htmlFor="business_name">Business name</label>
+              <input id="business_name" name="business_name" defaultValue={full.business_name || ""} />
+            </div>
+            <div className="input-row">
+              <label htmlFor="business_address">Business address</label>
+              <input id="business_address" name="business_address" defaultValue={full.business_address || ""} />
+            </div>
+            <button className="btn btn-primary" type="submit">Save changes</button>
+          </form>
+        </div>
+
+        <div style={{display:"flex", flexDirection:"column", gap:24}}>
+          <div className="card">
+            <h3 style={{margin:"0 0 16px", fontSize:18, fontWeight:700}}>Account status</h3>
+            <div style={{display:"flex", flexDirection:"column", gap:0}}>
+              {[
+                ["Status", full.status],
+                ["Role", full.role],
+                ["Business type", full.business_type || "—"],
+                ["TIN", full.tin || "—"],
+                ["BRELA", full.brela || "—"],
+                ["NIDA", full.nida || "—"],
+              ].map(([k,v]) => (
+                <div key={k as string} style={{display:"flex", justifyContent:"space-between", gap:16, padding:"10px 0", borderBottom:"1px solid var(--line)", fontSize:14}}>
+                  <span className="muted">{k as string}</span>
+                  <span style={{fontWeight:600, textTransform: k==="Status"||k==="Role" ? "capitalize" : "none"}}>{v as string}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="card">
+            <h3 style={{margin:"0 0 16px", fontSize:18, fontWeight:700}}>Change password</h3>
+            <form action={updatePassword}>
+              <div className="input-row">
+                <label htmlFor="current">Current password</label>
+                <input id="current" name="current" type="password" required />
+              </div>
+              <div className="input-row">
+                <label htmlFor="next">New password</label>
+                <input id="next" name="next" type="password" required />
+                <div className="input-hint">At least 10 characters, including letters and numbers.</div>
+              </div>
+              <button className="btn btn-outline" type="submit">Update password</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
