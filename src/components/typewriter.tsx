@@ -1,6 +1,24 @@
 "use client";
 import { useEffect, useState } from "react";
 
+function HighlightedText({ text }: { text: string }) {
+  const parts: React.ReactNode[] = [];
+  const regex = /\b(money|customer)\b/gi;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text))) {
+    if (match.index > last) {
+      parts.push(text.slice(last, match.index));
+    }
+    parts.push(<span key={match.index} className="hl-word">{match[0]}</span>);
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) {
+    parts.push(text.slice(last));
+  }
+  return <>{parts}</>;
+}
+
 export function Typewriter({ phrases }: { phrases: string[] }) {
   const [current, setCurrent] = useState(0);
   const [count, setCount] = useState(0);
@@ -18,7 +36,13 @@ export function Typewriter({ phrases }: { phrases: string[] }) {
       }, 900);
       return () => clearTimeout(t);
     }
+    const t = setTimeout(() => {
+      setCurrent(0);
+      setCount(0);
+    }, 900);
+    return () => clearTimeout(t);
   }, [count, current, phrases]);
 
-  return <>{phrases[current].slice(0, count)}</>;
+  const displayed = phrases[current].slice(0, count);
+  return <>{displayed ? <HighlightedText text={displayed} /> : null}</>;
 }
