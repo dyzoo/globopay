@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { Nav, Footer } from "@/components/site";
 import { ProviderCarousel } from "@/components/provider-carousel";
+import { Typewriter } from "@/components/typewriter";
 import { getSessionUser } from "@/lib/auth";
 
 export default async function Home() {
@@ -18,7 +19,7 @@ export default async function Home() {
             <div>
 
               <h1>
-                The smarter way to <em style={{color:"var(--brand)", fontStyle:"italic"}}>move money.</em>
+                <Typewriter phrases={["The smarter way to move money.", "Get Paid by Every Customer"]} />
               </h1>
               <p>
                 GloboPay gives Tanzanian businesses one platform to collect mobile money, accept card payments, send payouts, and track every shilling in real time.
