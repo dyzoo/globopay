@@ -1,4 +1,5 @@
-﻿import { Pool } from "pg";
+﻿/* eslint-disable @typescript-eslint/no-explicit-any */
+import { Pool } from "pg";
 import crypto from "node:crypto";
 
 let _pool: Pool | null = null;
@@ -140,19 +141,38 @@ async function migrate(db: Db) {
       used_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE TABLE IF NOT EXISTS contact_messages (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      subject TEXT,
+      message TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS webhook_events (
+      id TEXT PRIMARY KEY,
+      provider TEXT NOT NULL,
+      reference TEXT,
+      merchant_reference TEXT,
+      status TEXT,
+      signature_valid INTEGER NOT NULL DEFAULT 0,
+      payload TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_tx_user ON transactions(user_id);
     CREATE INDEX IF NOT EXISTS idx_tx_ref ON transactions(reference);
     CREATE INDEX IF NOT EXISTS idx_keys_user ON api_keys(user_id);
     CREATE INDEX IF NOT EXISTS idx_links_slug ON payment_links(slug);
     CREATE INDEX IF NOT EXISTS idx_otps_user ON otps(user_id);
+    CREATE INDEX IF NOT EXISTS idx_webhook_ref ON webhook_events(reference);
   `);
 
-  // safe migrations for existing DBs
   await db.exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS payout_phone TEXT;`);
   await db.exec(`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS meta TEXT;`);
+  await db.exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS webhook_url TEXT;`);
+  await db.exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS webhook_secret TEXT;`);
 
-  // default settings
   const defaults: Record<string,string> = {
     collection_fee_percent: "2",
     collection_fee_flat: "0",
@@ -166,7 +186,7 @@ async function migrate(db: Db) {
   const row = (await db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").get()) as {id:string}|undefined;
   if (!row) {
     const id = crypto.randomUUID();
-    const hash = hashPassword("Admin@12345");
+    const hash = hashPassword(process.env.ADMIN_INITIAL_PASSWORD || "Admin@12345");
     await db.prepare(
       `INSERT INTO users (id,name,email,phone,password_hash,role,status,business_name) VALUES (?,?,?,?,?,?,?,?)`
     ).run(id, "GloboPay Admin", "admin@globopay.co.tz", "255700000000", hash, "admin", "approved", "GloboPay");

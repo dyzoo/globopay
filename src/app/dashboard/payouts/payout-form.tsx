@@ -28,7 +28,7 @@ export default function PayoutForm({ defaultPhone, balance, feePercent, feeFlat 
       setOtpId(data.otp_id);
       setFeeInfo({ fee: data.fee, total: data.total_deduct });
       setMsg({ type:"ok", text: `${data.message} (sent to ${data.sent_to})` });
-    } catch (err: any) { setMsg({ type:"err", text: err.message || "Failed" }); }
+    } catch (err: unknown) { setMsg({ type:"err", text: err instanceof Error ? err.message : "Failed" }); }
     finally { setLoading(false); }
   }
 
@@ -41,7 +41,7 @@ export default function PayoutForm({ defaultPhone, balance, feePercent, feeFlat 
       if (!res.ok) throw new Error(data.error || "Failed to confirm payout");
       setMsg({ type:"ok", text: `Payout submitted. Reference: ${data.reference}. Status: ${data.status}.` });
       setOtpId(null); setCode(""); setAmount(""); setNote(""); setRecipientName("");
-    } catch (err: any) { setMsg({ type:"err", text: err.message || "Failed" }); }
+    } catch (err: unknown) { setMsg({ type:"err", text: err instanceof Error ? err.message : "Failed" }); }
     finally { setLoading(false); }
   }
 

@@ -2,6 +2,7 @@
 import { getSessionUser } from "@/lib/auth";
 import getDb from "@/lib/db";
 import PayoutForm from "./payout-form";
+import { getBalance, getFeeSettings } from "@/lib/fees";
 
 function StatusPill({ status }: { status: string }) {
   const map: Record<string,string> = { success:"green", paid:"green", pending:"yellow", processing:"yellow", failed:"red" };
@@ -12,21 +13,12 @@ export default async function PayoutsPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
   const db = await getDb();
-  const payouts = (await db.prepare("SELECT * FROM transactions WHERE user_id=? AND type='payout' ORDER BY created_at DESC LIMIT 100").all(user.id)) as any[];
+  const payouts = (await db.prepare("SELECT * FROM transactions WHERE user_id=? AND type='payout' ORDER BY created_at DESC LIMIT 100").all(user.id)) as { id: string; reference: string; amount: number; fee: number; status: string; phone: string | null; customer_name: string | null; created_at: string }[];
 
-  const bal = (await db.prepare(
-    `SELECT COALESCE(SUM(CASE WHEN status='success' AND type='collection' THEN net_amount ELSE 0 END),0)
-      - COALESCE(SUM(CASE WHEN status IN ('success','pending','processing') AND type='payout' THEN amount + fee ELSE 0 END),0)
-      - COALESCE(SUM(CASE WHEN status='success' AND type='fee' THEN amount ELSE 0 END),0) as available
-     FROM transactions WHERE user_id=?`
-  ).get(user.id)) as any;
-  const balance = Number(bal?.available || 0);
+  const { available: balance } = await getBalance(user.id);
+  const s = await getFeeSettings();
 
-  const settingsRows = (await db.prepare("SELECT key,value FROM settings WHERE key IN ('payout_fee_percent','payout_fee_flat')").all()) as any[];
-  const s: Record<string,number> = { payout_fee_percent: 2, payout_fee_flat: 0 };
-  for (const r of settingsRows) s[r.key] = Number(r.value || 0);
-
-  const full = (await db.prepare("SELECT payout_phone, phone FROM users WHERE id=?").get(user.id)) as any;
+  const full = (await db.prepare("SELECT payout_phone, phone FROM users WHERE id=?").get(user.id)) as { payout_phone: string | null; phone: string } | undefined;
 
   return (
     <div>

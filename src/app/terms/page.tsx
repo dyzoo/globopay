@@ -20,7 +20,7 @@ export default function TermsPage() {
             <h3>4. Prohibited use</h3>
             <p className="muted">You may not use GloboPay for fraud, money laundering, sanctions evasion, illegal goods/services, or any activity that violates applicable laws or network rules.</p>
             <h3>5. API & webhooks</h3>
-            <p className="muted">You must verify webhook signatures and confirm transaction status before fulfilling orders. We provide the API on an "as available" basis and may rate-limit or suspend access for abuse or security.</p>
+            <p className="muted">You must verify webhook signatures and confirm transaction status before fulfilling orders. We provide the API on an &quot;as available&quot; basis and may rate-limit or suspend access for abuse or security.</p>
             <h3>6. Liability</h3>
             <p className="muted">To the maximum extent permitted by law, GloboPay is not liable for indirect or consequential damages. Our total liability is limited to fees you paid to us in the 3 months preceding the claim.</p>
             <h3>7. Changes</h3>

@@ -1,8 +1,13 @@
 ﻿import { NextResponse } from "next/server";
 import getDb, { uid, hashPassword } from "@/lib/db";
 import { createSession } from "@/lib/auth";
+import { rateLimit, clientIp } from "@/lib/rate-limit";
 
 export async function POST(req: Request) {
+  const rl = rateLimit(`register:${clientIp(req)}`, 10, 60 * 60 * 1000);
+  if (!rl.ok) {
+    return NextResponse.json({ error: `Too many registration attempts. Try again in ${rl.retryAfter}s.` }, { status: 429 });
+  }
   try {
     const body = await req.json();
     const name = String(body.name || "").trim();

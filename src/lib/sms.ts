@@ -6,7 +6,7 @@
   return p;
 }
 
-export async function sendSms(to: string, message: string): Promise<{ ok: boolean; data?: any; error?: string }> {
+export async function sendSms(to: string, message: string): Promise<{ ok: boolean; data?: unknown; error?: string }> {
   const phone = normalizeTzPhone(to);
   const key = process.env.NEXT_SMS_API_KEY || process.env.NEXTSMS_TOKEN || "";
   const sender = process.env.NEXT_SMS_SENDER_ID || "GloboPay";
@@ -33,11 +33,11 @@ export async function sendSms(to: string, message: string): Promise<{ ok: boolea
       body: JSON.stringify(body),
     });
     const text = await res.text();
-    let data: any; try { data = JSON.parse(text); } catch { data = { raw: text }; }
-    if (!res.ok) return { ok: false, data, error: data?.message || `SMS failed (${res.status})` };
+    let data: Record<string, unknown>; try { data = JSON.parse(text); } catch { data = { raw: text }; }
+    if (!res.ok) return { ok: false, data, error: typeof data.message === "string" ? data.message : `SMS failed (${res.status})` };
     return { ok: true, data };
-  } catch (e: any) {
-    return { ok: false, error: String(e?.message || e) };
+  } catch (e: unknown) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
 

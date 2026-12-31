@@ -55,7 +55,7 @@ export default async function DocsPage() {
                   <li>All requests and responses use JSON (<code>Content-Type: application/json</code>).</li>
                   <li>Amounts are whole numbers in <strong style={{color:"var(--text)"}}>TZS</strong> (no decimals).</li>
                   <li>Use your live key (<code>gp_live_...</code>) from the dashboard. Keep it on your server only.</li>
-                  <li>Mobile money collections are charged a 2% fee per successful payment (5% for cards when enabled). The net amount is credited to your balance.</li>
+                  <li>Collection fees (percentage + flat amount, set by GloboPay) are deducted from each successful payment and the net amount is credited to your balance.</li>
                 </ul>
               </DocBlock>
 
@@ -100,7 +100,7 @@ export default async function DocsPage() {
     "fee": 500,
     "net_amount": 24500,
     "currency": "TZS",
-    "phone": "25571•••678",
+    "phone": "25571****678",
     "provider": "GloboPay/Settlo"
   }
 }`}</Code>
@@ -116,7 +116,7 @@ export default async function DocsPage() {
               </DocBlock>
 
               <DocBlock id="transactions" title="GET /transactions">
-                <p className="muted" style={{lineHeight:1.8, margin:0}}>List recent transactions for your account. Supports <code>status</code> and <code>limit</code> (1-100) query params.</p>
+                <p className="muted" style={{lineHeight:1.8, margin:0}}>List recent transactions for your account. Supports <code>status</code>, <code>type</code> (<code>collection</code> or <code>payout</code>), <code>limit</code> (1-100) and <code>offset</code> query params. Returns <code>meta</code> with <code>limit</code>, <code>offset</code>, and <code>total</code>.</p>
                 <Code>{`curl "https://your-domain.com/api/v1/transactions?status=success&limit=20" \\
   -H "Authorization: Bearer $GLOBOPAY_API_KEY"`}</Code>
               </DocBlock>
@@ -134,18 +134,7 @@ export default async function DocsPage() {
     "merchant_reference": "payout-5521",
     "note": "Supplier payout"
   }'`}</Code>
-                <h4 style={{margin:"18px 0 8px"}}>Payout fees</h4>
-                <div className="table-wrap">
-                  <table>
-                    <thead><tr><th>Amount (TZS)</th><th>Fee</th></tr></thead>
-                    <tbody>
-                      <tr><td>1,000 – 51,999</td><td>TZS 3,000</td></tr>
-                      <tr><td>52,000 – 110,999</td><td>TZS 5,000</td></tr>
-                      <tr><td>111,000 – 300,999</td><td>TZS 7,500</td></tr>
-                      <tr><td>301,000 – 1,000,000</td><td>TZS 10,000</td></tr>
-                    </tbody>
-                  </table>
-                </div>
+                <p className="muted" style={{fontSize:14, lineHeight:1.8, margin:"14px 0 0"}}>Payout fee is charged on top of the payout amount (total deducted from your balance = <code>amount + fee</code>). Minimum amount is 1,000 TZS. Fee rates are configured by GloboPay; current rate is shown in your dashboard on the Payouts page.</p>
               </DocBlock>
 
               <DocBlock id="disburse-status" title="POST /disbursements/status">
@@ -172,19 +161,27 @@ export default async function DocsPage() {
               </DocBlock>
 
               <DocBlock id="webhooks" title="Webhooks">
-                <p className="muted" style={{lineHeight:1.8, margin:0}}>GloboPay can notify your server when a transaction status changes. Configure your webhook endpoint in your environment and verify the signature using your webhook secret.</p>
+                <p className="muted" style={{lineHeight:1.8, margin:0}}>GloboPay notifies your server when a transaction or payout status changes. Set your endpoint URL and webhook secret in <strong style={{color:"var(--text)"}}>Dashboard → Developers</strong>. Verify the <code>X-GloboPay-Signature</code> header with your secret: compute <code>{'HMAC-SHA256(secret, "<t>.<body>")'}</code>.</p>
                 <Code>{`POST https://your-domain.co.tz/webhooks/globopay
-X-Settlo-Signature: t=1731405600,v1=...
+Content-Type: application/json
+X-GloboPay-Signature: t=1731405600,v1=<hmac-sha256-hex>
 
 {
+  "id": "uuid",
   "event": "payment.updated",
+  "created_at": "2026-12-09T10:00:00.000Z",
   "data": {
     "reference": "GP-20261209-A1B2C3",
+    "merchant_reference": "order-1042",
+    "type": "collection",
     "status": "success",
-    "amount": 25000
+    "amount": 25000,
+    "fee": 500,
+    "net_amount": 24500,
+    "currency": "TZS"
   }
 }`}</Code>
-                <p className="muted" style={{fontSize:14, lineHeight:1.8, margin:"14px 0 0"}}>Always verify the signature and then confirm the final status via <code>/api/v1/status</code> before delivering goods or services.</p>
+                <p className="muted" style={{fontSize:14, lineHeight:1.8, margin:"14px 0 0"}}>Events: <code>payment.updated</code>, <code>payout.updated</code>. Always verify the signature and confirm the final status via <code>/api/v1/status</code> or <code>/api/v1/disbursements/status</code> before delivering goods or services.</p>
               </DocBlock>
 
               <DocBlock id="errors" title="Errors">
@@ -202,7 +199,9 @@ X-Settlo-Signature: t=1731405600,v1=...
                       <tr><td>401</td><td>UNAUTHORIZED</td><td>Missing, invalid, or revoked API key</td></tr>
                       <tr><td>402</td><td>INSUFFICIENT_BALANCE</td><td>Not enough balance for payout</td></tr>
                       <tr><td>403</td><td>FORBIDDEN</td><td>Merchant not approved</td></tr>
-                      <tr><td>404</td><td>PAYMENT_NOT_FOUND</td><td>Reference not found</td></tr>
+                      <tr><td>404</td><td>PAYMENT_NOT_FOUND / DISBURSEMENT_NOT_FOUND</td><td>Reference not found</td></tr>
+                      <tr><td>400</td><td>IDEMPOTENCY_KEY_REQUIRED</td><td>Missing Idempotency-Key header</td></tr>
+                      <tr><td>502</td><td>PROVIDER_ERROR</td><td>Upstream payment provider unavailable</td></tr>
                     </tbody>
                   </table>
                 </div>

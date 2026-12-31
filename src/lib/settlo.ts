@@ -6,6 +6,9 @@ const API_KEY = process.env.SETTLO_API_KEY || "";
 type AnyObj = Record<string, unknown>;
 
 async function settloFetch(path: string, init: RequestInit & { timeoutMs?: number } = {}) {
+  if (!API_KEY) {
+    return { ok: false, status: 503, data: { message: "Payment provider is not configured." } as AnyObj };
+  }
   const url = `${BASE.replace(/\/$/, "")}${path.startsWith("/") ? path : `/${path}`}`;
   const controller = new AbortController();
   const t = setTimeout(() => controller.abort(), init.timeoutMs ?? 30000);
@@ -40,12 +43,12 @@ export function normalizePhone(phone: string): string {
 export function maskPhone(phone: string): string {
   const p = normalizePhone(phone);
   if (p.length < 8) return p;
-  return p.slice(0, 5) + "•••" + p.slice(-3);
+  return `${p.slice(0, 5)}****${p.slice(-3)}`;
 }
 
 export function detectNetwork(phone: string): string {
   const p = normalizePhone(phone);
-  const prefix = p.slice(3, 5); // after 255
+  const prefix = p.slice(3, 5);
   if (["74","75","76"].includes(prefix)) return "Vodacom M-Pesa";
   if (["71","65","67"].includes(prefix)) return "Mixx by Yas";
   if (["78","68","69"].includes(prefix)) return "Airtel Money";
@@ -58,19 +61,6 @@ export function makeReference(prefix = "GP") {
   const ymd = d.toISOString().slice(0,10).replace(/-/g,"");
   const rand = crypto.randomBytes(3).toString("hex").toUpperCase();
   return `${prefix}-${ymd}-${rand}`;
-}
-
-export function calcCollectionFee(amount: number, channel: "mobile_money"|"card" = "mobile_money") {
-  const rate = channel === "card" ? 0.05 : 0.02;
-  const fee = Math.round(amount * rate);
-  return { fee, net: amount - fee };
-}
-
-export function disburseFee(amount: number): number {
-  if (amount <= 51999) return 3000;
-  if (amount <= 110999) return 5000;
-  if (amount <= 300999) return 7500;
-  return 10000;
 }
 
 export type CollectInput = {
@@ -134,8 +124,7 @@ export async function getStatus(reference: string) {
   });
 }
 
-export async function getBalance() {
-  // try common patterns
+export async function getBalanceFromProvider() {
   const r = await settloFetch("/balance", { method: "GET" });
   if (r.ok) return r;
   return settloFetch("/wallet/balance", { method: "GET" });
@@ -143,8 +132,8 @@ export async function getBalance() {
 
 export function verifySettloSignature(rawBody: string, header: string | null): boolean {
   const secret = process.env.SETTLO_WEBHOOK_SECRET || "";
-  if (!secret || !header) return false;
-  // Support "t=...,v1=..." format
+  if (!secret) return false;
+  if (!header) return false;
   const parts = Object.fromEntries(header.split(",").map(p => {
     const i = p.indexOf("=");
     return i === -1 ? [p.trim(), ""] : [p.slice(0,i).trim(), p.slice(i+1).trim()];
@@ -153,16 +142,11 @@ export function verifySettloSignature(rawBody: string, header: string | null): b
     const ts = Number(parts.t);
     if (!Number.isFinite(ts) || Math.abs(Date.now()/1000 - ts) > 300) return false;
     const expected = crypto.createHmac("sha256", secret).update(`${parts.t}.${rawBody}`).digest("hex");
-    try {
-      return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(parts.v1));
-    } catch { return false; }
+    try { return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(parts.v1)); } catch { return false; }
   }
-  // Fallback: plain HMAC of body
   const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
   const given = header.trim();
-  try {
-    return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(given));
-  } catch { return false; }
+  try { return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(given)); } catch { return false; }
 }
 
 export function mapProviderStatus(raw: unknown): "pending"|"processing"|"success"|"failed"|"cancelled"|"expired" {

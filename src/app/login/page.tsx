@@ -49,13 +49,16 @@ export default function LoginPage() {
             <button className="btn btn-primary" style={{width:"100%", marginTop:6}} type="submit" disabled={loading}>
               {loading ? "Signing in..." : "Sign in"}
             </button>
+            <p className="muted" style={{marginTop:14, fontSize:13, textAlign:"right", marginBottom:0}}>
+              <Link href="/forgot-password" style={{color:"var(--brand)"}}>Forgot password?</Link>
+            </p>
           </form>
         </div>
         <p className="muted" style={{marginTop:20, fontSize:14, textAlign:"center"}}>
           Don&apos;t have an account? <Link href="/register" style={{color:"var(--brand)", fontWeight:600}}>Create one</Link>
         </p>
         <p className="muted" style={{marginTop:10, fontSize:12, textAlign:"center"}}>
-          Admin demo: admin@globopay.co.tz / Admin@12345
+          Payments processed securely by GloboPay.
         </p>
       </div>
     </main>

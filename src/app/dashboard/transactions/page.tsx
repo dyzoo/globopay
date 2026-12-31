@@ -17,13 +17,13 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
   const db = await getDb();
 
   let sql = `SELECT * FROM transactions WHERE user_id=?`;
-  const args: any[] = [user.id];
+  const args: (string | number)[] = [user.id];
   if (status) { sql += ` AND status=?`; args.push(status); }
   if (type) { sql += ` AND type=?`; args.push(type); }
   if (q) { sql += ` AND (reference ILIKE ? OR merchant_reference ILIKE ? OR phone ILIKE ? OR customer_name ILIKE ?)`; const like = `%${q}%`; args.push(like,like,like,like); }
   sql += ` ORDER BY created_at DESC LIMIT 300`;
 
-  const txs = (await db.prepare(sql).all(...args)) as any[];
+  const txs = (await db.prepare(sql).all(...args)) as { id: string; reference: string; merchant_reference: string | null; type: string; amount: number; fee: number; net_amount: number; status: string; phone: string | null; customer_name: string | null; created_at: string }[];
 
   return (
     <div>

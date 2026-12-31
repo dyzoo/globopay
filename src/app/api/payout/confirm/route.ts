@@ -3,6 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import getDb, { uid } from "@/lib/db";
 import crypto from "node:crypto";
 import { disburse, mapProviderStatus, makeReference, normalizePhone } from "@/lib/settlo";
+import { getBalance } from "@/lib/fees";
 
 export async function POST(req: Request) {
   const user = await getSessionUser();
@@ -17,53 +18,44 @@ export async function POST(req: Request) {
   const db = await getDb();
   const otp = (await db.prepare(
     `SELECT * FROM otps WHERE id=? AND user_id=? AND purpose='payout'`
-  ).get(otp_id, user.id)) as any;
+  ).get(otp_id, user.id)) as Record<string, unknown> | undefined;
   if (!otp) return NextResponse.json({ error: "Invalid OTP session." }, { status: 400 });
   if (otp.used_at) return NextResponse.json({ error: "OTP already used." }, { status: 400 });
-  if (new Date(otp.expires_at).getTime() < Date.now()) return NextResponse.json({ error: "OTP expired. Request a new one." }, { status: 400 });
+  if (new Date(String(otp.expires_at)).getTime() < Date.now()) return NextResponse.json({ error: "OTP expired. Request a new one." }, { status: 400 });
 
   const codeHash = crypto.createHash("sha256").update(code + ":" + user.id).digest("hex");
   if (codeHash !== otp.code_hash) return NextResponse.json({ error: "Invalid OTP code." }, { status: 400 });
 
-  const payload = JSON.parse(otp.payload || "{}");
+  const payload = JSON.parse(String(otp.payload || "{}"));
   const amount = Math.round(Number(payload.amount));
   const phone = normalizePhone(String(payload.phone));
   const recipient_name = String(payload.recipient_name || "");
   const note = String(payload.note || "");
   const fee = Math.round(Number(payload.fee || 0));
-
-  // recheck balance
-  const bal = (await db.prepare(
-    `SELECT COALESCE(SUM(CASE WHEN status='success' AND type='collection' THEN net_amount ELSE 0 END),0)
-      - COALESCE(SUM(CASE WHEN status IN ('success','pending','processing') AND type='payout' THEN amount + fee ELSE 0 END),0)
-      - COALESCE(SUM(CASE WHEN status='success' AND type='fee' THEN amount ELSE 0 END),0) as available
-     FROM transactions WHERE user_id=?`
-  ).get(user.id)) as any;
-  const available = Number(bal?.available || 0);
   const totalDeduct = amount + fee;
-  if (available < totalDeduct) return NextResponse.json({ error: "Insufficient balance." }, { status: 400 });
 
-  // mark otp used
+  const bal = await getBalance(user.id);
+  if (bal.available < totalDeduct) return NextResponse.json({ error: "Insufficient balance." }, { status: 400 });
+
   await db.prepare("UPDATE otps SET used_at=NOW() WHERE id=?").run(otp_id);
 
-  // call settlo disburse
   const reference = makeReference("GP-PAYOUT");
   let providerStatus = "pending";
   let providerReference: string | null = null;
-  let raw: any = null;
+  let raw: unknown = null;
   let providerMessage = "Payout submitted.";
   let ok = false;
   try {
     const r = await disburse({ amount, phone, recipient_name, merchant_reference: reference, note: note || undefined, idempotencyKey: otp_id });
     raw = r.data;
-    const d: any = r.data?.data || r.data || {};
-    providerReference = d.reference || d.transaction_id || d.id || reference;
+    const d = (r.data?.data || r.data || {}) as Record<string, unknown>;
+    providerReference = String(d.reference || d.transaction_id || d.id || reference);
     providerStatus = mapProviderStatus(d.status || r.data?.status || (r.ok ? "pending" : "failed"));
     providerMessage = (r.data?.message as string) || providerMessage;
     if (!r.ok && providerStatus === "pending") providerStatus = "failed";
     ok = r.ok || providerStatus !== "failed";
-  } catch (e: any) {
-    raw = { error: String(e?.message || e) };
+  } catch (e: unknown) {
+    raw = { error: e instanceof Error ? e.message : String(e) };
     providerStatus = "failed";
     providerMessage = "Could not reach payment provider.";
   }

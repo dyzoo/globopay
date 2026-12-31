@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import getDb from "@/lib/db";
+import { getBalance } from "@/lib/fees";
 import { BalanceCard } from "./balance-card";
 
 function StatusPill({ status }: { status: string }) {
@@ -17,18 +18,16 @@ export default async function DashboardPage() {
   const db = await getDb();
   const txs = (await db.prepare(
     `SELECT id,reference,type,channel,amount,fee,net_amount,status,phone,customer_name,created_at FROM transactions WHERE user_id=? ORDER BY created_at DESC LIMIT 8`
-  ).all(user.id)) as any[];
+  ).all(user.id)) as { id: string; reference: string; type: string; channel: string; amount: number; fee: number; net_amount: number; status: string; phone: string | null; customer_name: string | null; created_at: string }[];
 
+  const bal = await getBalance(user.id);
   const stats = (await db.prepare(
     `SELECT
-      COALESCE(SUM(CASE WHEN status='success' AND type='collection' THEN net_amount ELSE 0 END),0)
-      - COALESCE(SUM(CASE WHEN status='success' AND type='payout' THEN amount ELSE 0 END),0)
-      - COALESCE(SUM(CASE WHEN status='success' AND type='fee' THEN amount ELSE 0 END),0) as balance,
       COALESCE(SUM(CASE WHEN status='success' AND type='collection' THEN amount ELSE 0 END),0) as volume,
       COALESCE(SUM(CASE WHEN status='success' AND type='collection' THEN 1 ELSE 0 END),0) as success_count,
       COALESCE(SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END),0) as pending_count
      FROM transactions WHERE user_id=?`
-  ).get(user.id)) as any;
+  ).get(user.id)) as { volume: number; success_count: number; pending_count: number };
 
   return (
     <div>
@@ -54,7 +53,7 @@ export default async function DashboardPage() {
       )}
 
       <div className="grid-4" style={{marginBottom:26}}>
-        <BalanceCard balance={Number(stats.balance||0)} />
+        <BalanceCard balance={bal.available} />
         <div className="card"><div className="stat-label">Total volume</div><div className="stat-value">TZS {Number(stats.volume||0).toLocaleString()}</div><div className="muted" style={{fontSize:12, marginTop:8}}>Gross successful collections</div></div>
         <div className="card"><div className="stat-label">Successful payments</div><div className="stat-value">{Number(stats.success_count||0).toLocaleString()}</div><div className="muted" style={{fontSize:12, marginTop:8}}>Completed collections</div></div>
         <div className="card"><div className="stat-label">Pending</div><div className="stat-value">{Number(stats.pending_count||0).toLocaleString()}</div><div className="muted" style={{fontSize:12, marginTop:8}}>Awaiting confirmation</div></div>
@@ -68,7 +67,7 @@ export default async function DashboardPage() {
             <div><span className="k">POST</span> /api/v1/collect</div>
             <div className="m">{"{ \"amount\": 5000, \"phone\": \"2557...\", \"customer_name\": \"Asha\" }"}</div>
           </div>
-          <Link href="/docs" style={{display:"inline-block", marginTop:14, color:"var(--brand)", fontWeight:700, fontSize:14}}>Read API docs →</Link>
+          <Link href="/docs" style={{display:"inline-block", marginTop:14, color:"var(--brand)", fontWeight:700, fontSize:14}}>Read API docs </Link>
         </div>
         <div className="card">
           <h3 style={{margin:"0 0 8px", fontSize:18, fontWeight:700}}>Your account status</h3>
@@ -96,7 +95,7 @@ export default async function DashboardPage() {
               ) : txs.map(t => (
                 <tr key={t.id}>
                   <td style={{fontFamily:"ui-monospace,monospace", fontSize:12}}>{t.reference}</td>
-                  <td>{t.customer_name || t.phone || "—"}<div className="muted" style={{fontSize:12}}>{t.phone || ""}</div></td>
+                  <td>{t.customer_name || t.phone || "-"}<div className="muted" style={{fontSize:12}}>{t.phone || ""}</div></td>
                   <td>TZS {Number(t.amount).toLocaleString()}</td>
                   <td className="muted">TZS {Number(t.fee).toLocaleString()}</td>
                   <td style={{color:"#a7f3d0"}}>TZS {Number(t.net_amount).toLocaleString()}</td>

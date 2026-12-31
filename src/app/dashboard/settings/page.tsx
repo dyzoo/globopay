@@ -1,8 +1,8 @@
 ﻿import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { getSessionUser } from "@/lib/auth";
 import getDb, { hashPassword, verifyPassword } from "@/lib/db";
 import { revalidatePath } from "next/cache";
-
 
 async function updateProfile(formData: FormData) {
   "use server";
@@ -13,11 +13,12 @@ async function updateProfile(formData: FormData) {
   const payout_phone = String(formData.get("payout_phone") || "").trim();
   const business_name = String(formData.get("business_name") || "").trim();
   const business_address = String(formData.get("business_address") || "").trim();
-  if (!name || !phone) return;
+  if (!name || !phone) redirect("/dashboard/settings?error=profile");
   const db = await getDb();
   await db.prepare("UPDATE users SET name=?, phone=?, payout_phone=?, business_name=?, business_address=? WHERE id=?")
     .run(name, phone, payout_phone || null, business_name || null, business_address || null, user.id);
   revalidatePath("/dashboard/settings");
+  redirect("/dashboard/settings?saved=profile");
 }
 
 async function updatePassword(formData: FormData) {
@@ -26,19 +27,30 @@ async function updatePassword(formData: FormData) {
   if (!user) redirect("/login");
   const current = String(formData.get("current") || "");
   const next = String(formData.get("next") || "");
-  if (next.length < 10 || !/[A-Za-z]/.test(next) || !/[0-9]/.test(next)) return;
+  if (next.length < 10 || !/[A-Za-z]/.test(next) || !/[0-9]/.test(next)) redirect("/dashboard/settings?error=pwweak");
   const db = await getDb();
   const row = await db.prepare("SELECT password_hash FROM users WHERE id=?").get(user.id) as {password_hash:string}|undefined;
-  if (!row || !verifyPassword(current, row.password_hash)) return;
+  if (!row || !verifyPassword(current, row.password_hash)) redirect("/dashboard/settings?error=pwcurrent");
   await db.prepare("UPDATE users SET password_hash=? WHERE id=?").run(hashPassword(next), user.id);
+  const jar = await cookies();
+  const currentToken = jar.get("gp_session")?.value || "";
+  await db.prepare("DELETE FROM sessions WHERE user_id=? AND id<>?").run(user.id, currentToken);
   revalidatePath("/dashboard/settings");
+  redirect("/dashboard/settings?saved=password");
 }
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string }> }) {
   const user = await getSessionUser();
   if (!user) redirect("/login");
+  const sp = await searchParams;
   const db = await getDb();
-  const full = (await db.prepare("SELECT * FROM users WHERE id=?").get(user.id)) as any;
+  const full = (await db.prepare("SELECT * FROM users WHERE id=?").get(user.id)) as Record<string, string | null>;
+
+  const errorMsg = sp.error === "pwweak" ? "New password must be at least 10 characters and include letters and numbers."
+    : sp.error === "pwcurrent" ? "Current password is incorrect."
+    : sp.error === "profile" ? "Name and phone are required." : null;
+  const savedMsg = sp.saved === "profile" ? "Profile updated."
+    : sp.saved === "password" ? "Password updated. Other sessions have been signed out." : null;
 
   return (
     <div>
@@ -47,26 +59,29 @@ export default async function SettingsPage() {
         <p className="muted" style={{margin:0}}>Manage your account and business details.</p>
       </div>
 
+      {savedMsg && <div className="form-success">{savedMsg}</div>}
+      {errorMsg && <div className="form-error">{errorMsg}</div>}
+
       <div className="grid-2">
         <div className="card">
           <h3 style={{margin:"0 0 16px", fontSize:18, fontWeight:700}}>Business profile</h3>
           <form action={updateProfile}>
             <div className="input-row">
               <label htmlFor="name">Full name</label>
-              <input id="name" name="name" defaultValue={full.name} required />
+              <input id="name" name="name" defaultValue={full.name || ""} required />
             </div>
             <div className="input-row">
               <label htmlFor="email">Email (read-only)</label>
-              <input id="email" value={full.email} disabled />
+              <input id="email" defaultValue={full.email || ""} disabled />
             </div>
             <div className="input-row">
               <label htmlFor="phone">Registered phone number (receives OTP)</label>
-              <input id="phone" name="phone" defaultValue={full.phone} required />
+              <input id="phone" name="phone" defaultValue={full.phone || ""} required />
             </div>
             <div className="input-row">
               <label htmlFor="payout_phone">Payout phone number (receives payouts)</label>
               <input id="payout_phone" name="payout_phone" defaultValue={full.payout_phone || ""} placeholder="07XXXXXXXX" />
-              <div className="input-hint">This number will be used as the default destination when you make payouts. OTP confirmation is sent to your registered phone.</div>
+              <div className="input-hint">Default destination for payouts. OTP confirmation is sent to your registered phone.</div>
             </div>
             <div className="input-row">
               <label htmlFor="business_name">Business name</label>
@@ -87,10 +102,10 @@ export default async function SettingsPage() {
               {[
                 ["Status", full.status],
                 ["Role", full.role],
-                ["Business type", full.business_type || "—"],
-                ["TIN", full.tin || "—"],
-                ["BRELA", full.brela || "—"],
-                ["NIDA", full.nida || "—"],
+                ["Business type", full.business_type || "-"],
+                ["TIN", full.tin || "-"],
+                ["BRELA", full.brela || "-"],
+                ["NIDA", full.nida || "-"],
               ].map(([k,v]) => (
                 <div key={k as string} style={{display:"flex", justifyContent:"space-between", gap:16, padding:"10px 0", borderBottom:"1px solid var(--line)", fontSize:14}}>
                   <span className="muted">{k as string}</span>
@@ -120,4 +135,3 @@ export default async function SettingsPage() {
     </div>
   );
 }
-

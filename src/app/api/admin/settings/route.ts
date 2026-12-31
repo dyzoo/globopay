@@ -6,7 +6,7 @@ export async function GET() {
   const user = await getSessionUser();
   if (!user || user.role !== "admin") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const db = await getDb();
-  const rows = (await db.prepare("SELECT key,value FROM settings").all()) as any[];
+  const rows = (await db.prepare("SELECT key,value FROM settings").all()) as { key: string; value: string }[];
   const out: Record<string,string> = {};
   for (const r of rows) out[r.key] = r.value;
   return NextResponse.json({ settings: out });

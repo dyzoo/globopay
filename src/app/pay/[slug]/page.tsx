@@ -11,7 +11,7 @@ export default async function PayPage({ params }: { params: Promise<{ slug: stri
   const link = (await db.prepare(
     `SELECT l.*, u.business_name, u.name as merchant_name, u.status as merchant_status
      FROM payment_links l JOIN users u ON u.id=l.user_id WHERE l.slug=?`
-  ).get(slug)) as any;
+  ).get(slug)) as { title: string; description: string | null; amount: number | null; currency: string; slug: string; active: number; business_name: string | null; merchant_status: string; merchant_name: string | null } | undefined;
 
   if (!link || !link.active || link.merchant_status !== "approved") notFound();
 

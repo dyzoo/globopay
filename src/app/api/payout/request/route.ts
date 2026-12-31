@@ -2,6 +2,7 @@
 import { getSessionUser } from "@/lib/auth";
 import getDb, { uid } from "@/lib/db";
 import { makeOtp, sendSms, normalizeTzPhone } from "@/lib/sms";
+import { getFeeSettings, calcPayout, getBalance } from "@/lib/fees";
 import crypto from "node:crypto";
 
 export async function POST(req: Request) {
@@ -20,30 +21,19 @@ export async function POST(req: Request) {
   if (!recipient_name) return NextResponse.json({ error: "Recipient name is required." }, { status: 400 });
 
   const db = await getDb();
-  const bal = (await db.prepare(
-    `SELECT COALESCE(SUM(CASE WHEN status='success' AND type='collection' THEN net_amount ELSE 0 END),0)
-      - COALESCE(SUM(CASE WHEN status IN ('success','pending','processing') AND type='payout' THEN amount ELSE 0 END),0)
-      - COALESCE(SUM(CASE WHEN status='success' AND type='fee' THEN amount ELSE 0 END),0) as available
-     FROM transactions WHERE user_id=?`
-  ).get(user.id)) as any;
-  const available = Number(bal?.available || 0);
+  const bal = await getBalance(user.id);
+  const fees = await getFeeSettings();
+  const { fee, totalDeduct } = calcPayout(amount, fees);
 
-  const settingsRows = (await db.prepare("SELECT key,value FROM settings WHERE key IN ('payout_fee_percent','payout_fee_flat')").all()) as any[];
-  const s: Record<string,string> = {}; for (const r of settingsRows) s[r.key]=r.value;
-  const pct = Number(s.payout_fee_percent || 0);
-  const flat = Number(s.payout_fee_flat || 0);
-  const fee = Math.round((amount * pct / 100) + flat);
-  const totalDeduct = amount + fee;
-
-  if (available < totalDeduct) {
-    return NextResponse.json({ error: `Insufficient balance. Available TZS ${available.toLocaleString()}, required TZS ${totalDeduct.toLocaleString()} (including fee TZS ${fee.toLocaleString()}).` }, { status: 400 });
+  if (bal.available < totalDeduct) {
+    return NextResponse.json({ error: `Insufficient balance. Available TZS ${bal.available.toLocaleString()}, required TZS ${totalDeduct.toLocaleString()} (including fee TZS ${fee.toLocaleString()}).` }, { status: 400 });
   }
 
   const otp = makeOtp();
   const codeHash = crypto.createHash("sha256").update(otp + ":" + user.id).digest("hex");
   const otpId = uid();
   const expires = new Date(Date.now() + 5 * 60 * 1000).toISOString();
-  const payload = JSON.stringify({ amount, phone, recipient_name, note, fee });
+  const payload = JSON.stringify({ amount, phone, recipient_name, note, fee, totalDeduct });
 
   await db.prepare("UPDATE users SET payout_phone=? WHERE id=?").run(phone, user.id);
   await db.prepare(

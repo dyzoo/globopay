@@ -1,4 +1,5 @@
 ﻿import { Nav, Footer } from "@/components/site";
+import ContactForm from "./contact-form";
 
 export default function ContactPage() {
   return (
@@ -26,7 +27,7 @@ export default function ContactPage() {
                   </div>
                   <div className="card" style={{padding:20}}>
                     <div style={{fontWeight:700, marginBottom:6}}>Office</div>
-                    <div className="muted" style={{fontSize:14, lineHeight:1.8}}>Dar es Salaam, Tanzania<br />Mon – Fri, 9:00 AM – 5:00 PM EAT</div>
+                    <div className="muted" style={{fontSize:14, lineHeight:1.8}}>Dar es Salaam, Tanzania<br />Mon - Fri, 9:00 AM - 5:00 PM EAT</div>
                   </div>
                 </div>
               </div>
@@ -45,33 +46,3 @@ export default function ContactPage() {
   );
 }
 
-function ContactForm() {
-  return (
-    <form action="mailto:support@globopay.co.tz" method="post" encType="text/plain">
-      <div className="input-row">
-        <label htmlFor="name">Full name</label>
-        <input id="name" name="name" placeholder="Your name" required />
-      </div>
-      <div className="input-row">
-        <label htmlFor="email">Email address</label>
-        <input id="email" name="email" type="email" placeholder="you@company.com" required />
-      </div>
-      <div className="input-row">
-        <label htmlFor="subject">Subject</label>
-        <select id="subject" name="subject">
-          <option>General inquiry</option>
-          <option>Sales / volume pricing</option>
-          <option>Integration support</option>
-          <option>Account & verification</option>
-          <option>Partnership</option>
-        </select>
-      </div>
-      <div className="input-row">
-        <label htmlFor="message">Message</label>
-        <textarea id="message" name="message" rows={5} placeholder="How can we help?" required style={{resize:"vertical"}} />
-      </div>
-      <button className="btn btn-primary" type="submit">Send message</button>
-      <p className="muted" style={{fontSize:12, marginTop:12}}>This form opens your email client. For faster help, email support@globopay.co.tz.</p>
-    </form>
-  );
-}

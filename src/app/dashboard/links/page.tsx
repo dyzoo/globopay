@@ -27,7 +27,7 @@ async function toggleLink(formData: FormData) {
   const id = String(formData.get("id") || "");
   const active = String(formData.get("active") || "") === "1" ? 0 : 1;
   const db = await getDb();
-  db.prepare("UPDATE payment_links SET active=? WHERE id=? AND user_id=?").run(active, id, user.id);
+  await db.prepare("UPDATE payment_links SET active=? WHERE id=? AND user_id=?").run(active, id, user.id);
   revalidatePath("/dashboard/links");
 }
 
@@ -35,7 +35,7 @@ export default async function LinksPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
   const db = await getDb();
-  const links = (await db.prepare("SELECT * FROM payment_links WHERE user_id=? ORDER BY created_at DESC").all(user.id)) as any[];
+  const links = (await db.prepare("SELECT * FROM payment_links WHERE user_id=? ORDER BY created_at DESC").all(user.id)) as { id: string; title: string; description: string | null; amount: number | null; slug: string; active: number; created_at: string }[];
   const base = process.env.APP_URL || "http://localhost:3000";
 
   return (
@@ -75,7 +75,7 @@ export default async function LinksPage() {
             <li>The payment appears in your transactions automatically.</li>
           </ol>
           <div style={{marginTop:18, padding:14, background:"#0a1a17", border:"1px solid var(--line)", borderRadius:10, fontSize:13}} className="muted">
-            Note: For this demo, payment links record the intent and show the checkout page. Connect to your live domain and webhook to fully reconcile payments.
+            Note: Payments on links go through mobile money confirmation. Make sure your domain (<code>APP_URL</code>) is public so Settlo can deliver status webhooks.
           </div>
         </div>
       </div>
@@ -114,4 +114,5 @@ export default async function LinksPage() {
     </div>
   );
 }
+
 

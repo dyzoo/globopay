@@ -4,7 +4,6 @@ import getDb, { uid } from "@/lib/db";
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 
-
 function hashKey(key: string) {
   return crypto.createHash("sha256").update(key).digest("hex");
 }
@@ -18,7 +17,7 @@ async function createKey(formData: FormData) {
   const raw = "gp_live_" + crypto.randomBytes(24).toString("hex");
   const db = await getDb();
   await db.prepare(`INSERT INTO api_keys (id,user_id,name,key_prefix,key_hash,key_plain) VALUES (?,?,?,?,?,?)`)
-    .run(uid(), user.id, name, raw.slice(0, 14) + "…", hashKey(raw), raw);
+    .run(uid(), user.id, name, raw.slice(0, 14) + ".", hashKey(raw), raw);
   revalidatePath("/dashboard/developers");
 }
 
@@ -28,7 +27,26 @@ async function revokeKey(formData: FormData) {
   if (!user) redirect("/login");
   const id = String(formData.get("id") || "");
   const db = await getDb();
-  db.prepare("UPDATE api_keys SET revoked_at=NOW() WHERE id=? AND user_id=? AND revoked_at IS NULL").run(id, user.id);
+  await db.prepare("UPDATE api_keys SET revoked_at=NOW() WHERE id=? AND user_id=? AND revoked_at IS NULL").run(id, user.id);
+  revalidatePath("/dashboard/developers");
+}
+
+async function saveWebhook(formData: FormData) {
+  "use server";
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+  const webhookUrl = String(formData.get("webhook_url") || "").trim();
+  const generateSecret = formData.get("generate_secret") === "1";
+  const db = await getDb();
+  if (webhookUrl) {
+    try { new URL(webhookUrl); } catch { redirect("/dashboard/developers?error=url"); }
+  }
+  const secret = generateSecret ? "whsec_" + crypto.randomBytes(24).toString("hex") : null;
+  if (secret) {
+    await db.prepare("UPDATE users SET webhook_url=?, webhook_secret=? WHERE id=?").run(webhookUrl || null, secret, user.id);
+  } else {
+    await db.prepare("UPDATE users SET webhook_url=? WHERE id=?").run(webhookUrl || null, user.id);
+  }
   revalidatePath("/dashboard/developers");
 }
 
@@ -36,13 +54,14 @@ export default async function DevelopersPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
   const db = await getDb();
-  const keys = (await db.prepare("SELECT id,name,key_prefix,key_plain,created_at,revoked_at FROM api_keys WHERE user_id=? ORDER BY created_at DESC").all(user.id)) as any[];
+  const keys = (await db.prepare("SELECT id,name,key_prefix,key_plain,created_at,revoked_at FROM api_keys WHERE user_id=? ORDER BY created_at DESC").all(user.id)) as { id: string; name: string; key_prefix: string; key_plain: string | null; created_at: string; revoked_at: string | null }[];
+  const full = (await db.prepare("SELECT webhook_url, webhook_secret FROM users WHERE id=?").get(user.id)) as { webhook_url?: string | null; webhook_secret?: string | null } | undefined;
 
   return (
     <div>
       <div style={{marginBottom:22}}>
         <h1 style={{fontSize:28, fontWeight:800, margin:"0 0 6px", letterSpacing:"-0.02em"}}>Developers</h1>
-        <p className="muted" style={{margin:0}}>Manage your API keys and integrate GloboPay into your product.</p>
+        <p className="muted" style={{margin:0}}>Manage your API keys, webhook endpoint, and integrate GloboPay into your product.</p>
       </div>
 
       {user.status !== "approved" && (
@@ -74,6 +93,29 @@ export default async function DevelopersPage() {
           </div>
           <a href="/docs" style={{display:"inline-block", marginTop:14, color:"var(--brand)", fontWeight:700, fontSize:14}}>Full API reference →</a>
         </div>
+      </div>
+
+      <div className="card" style={{marginBottom:24}}>
+        <h3 style={{margin:"0 0 8px", fontSize:18, fontWeight:700}}>Webhook endpoint</h3>
+        <p className="muted" style={{fontSize:14, lineHeight:1.7, margin:"0 0 16px"}}>
+          Receive <code>payment.updated</code> and <code>payout.updated</code> events on your server. Verify the <code>X-GloboPay-Signature</code> header using your webhook secret.
+        </p>
+        <form action={saveWebhook} style={{maxWidth:640}}>
+          <div className="input-row">
+            <label htmlFor="webhook_url">Endpoint URL</label>
+            <input id="webhook_url" name="webhook_url" defaultValue={full?.webhook_url || ""} placeholder="https://your-domain.co.tz/webhooks/globopay" />
+          </div>
+          <div className="input-row">
+            <label>Webhook secret</label>
+            <div style={{fontFamily:"ui-monospace,monospace", fontSize:13, color:"var(--text)", marginBottom:8}}>
+              {full?.webhook_secret || <span className="muted">No secret generated yet</span>}
+            </div>
+          </div>
+          <div style={{display:"flex", gap:10, flexWrap:"wrap"}}>
+            <button className="btn btn-primary btn-sm" type="submit">Save endpoint</button>
+            <button className="btn btn-outline btn-sm" type="submit" name="generate_secret" value="1">Generate new secret</button>
+          </div>
+        </form>
       </div>
 
       <div className="card">
@@ -110,4 +152,3 @@ export default async function DevelopersPage() {
     </div>
   );
 }
-

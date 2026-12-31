@@ -33,16 +33,25 @@ export default async function AdminPage() {
   const users = (await db.prepare(
     `SELECT id,name,email,phone,business_name,business_type,tin,brela,nida,business_address,status,created_at
      FROM users WHERE role='merchant' ORDER BY created_at DESC`
-  ).all()) as any[];
+  ).all()) as Record<string, string>[];
   const totals = {
     merchants: users.length,
     pending: users.filter(u=>u.status==="pending").length,
     approved: users.filter(u=>u.status==="approved").length,
   };
-  const txCount = ((await db.prepare("SELECT COUNT(*) as c FROM transactions").get()) as any).c as number;
-  const settingRows = (await db.prepare("SELECT key,value FROM settings").all()) as any[];
+  const txCount = ((await db.prepare("SELECT COUNT(*) as c FROM transactions").get()) as { c: number }).c;
+  const settingRows = (await db.prepare("SELECT key,value FROM settings").all()) as { key: string; value: string }[];
   const settings: Record<string,string> = {};
   for (const r of settingRows) settings[r.key] = r.value;
+  const recentTx = (await db.prepare(
+    "SELECT t.reference,t.type,t.amount,t.fee,t.status,t.created_at,u.business_name FROM transactions t JOIN users u ON u.id=t.user_id ORDER BY t.created_at DESC LIMIT 25"
+  ).all()) as { reference: string; type: string; amount: number; fee: number; status: string; created_at: string; business_name: string | null }[];
+  const messages = (await db.prepare(
+    "SELECT name,email,subject,message,created_at FROM contact_messages ORDER BY created_at DESC LIMIT 20"
+  ).all()) as { name: string; email: string; subject: string | null; message: string; created_at: string }[];
+  const webhookEvents = (await db.prepare(
+    "SELECT provider,reference,status,signature_valid,created_at FROM webhook_events ORDER BY created_at DESC LIMIT 20"
+  ).all()) as { provider: string; reference: string | null; status: string | null; signature_valid: number; created_at: string }[];
 
   return (
     <div style={{minHeight:"100vh", background:"var(--bg)"}}>
@@ -132,6 +141,67 @@ export default async function AdminPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+
+        <div className="card" style={{marginTop:24}}>
+          <h2 style={{fontSize:18, fontWeight:700, margin:"0 0 12px"}}>Recent transactions</h2>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Reference</th><th>Merchant</th><th>Type</th><th>Amount</th><th>Fee</th><th>Status</th><th>Date</th></tr></thead>
+              <tbody>
+                {recentTx.length === 0 ? (
+                  <tr><td colSpan={7} className="muted" style={{padding:"20px 12px", textAlign:"center"}}>No transactions yet.</td></tr>
+                ) : recentTx.map((t: { reference: string; type: string; amount: number; fee: number; status: string; created_at: string; business_name: string | null }, i: number) => (
+                  <tr key={i}>
+                    <td style={{fontFamily:"ui-monospace,monospace", fontSize:12}}>{t.reference}</td>
+                    <td>{t.business_name || "-"}</td>
+                    <td style={{textTransform:"capitalize"}}>{t.type}</td>
+                    <td>TZS {Number(t.amount).toLocaleString()}</td>
+                    <td className="muted">TZS {Number(t.fee).toLocaleString()}</td>
+                    <td><Pill status={t.status === "success" ? "approved" : t.status === "failed" ? "suspended" : "pending"} /> <span className="muted" style={{fontSize:12}}>{t.status}</span></td>
+                    <td className="muted" style={{fontSize:12}}>{new Date(t.created_at).toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="grid-2" style={{marginTop:24}}>
+          <div className="card">
+            <h2 style={{fontSize:18, fontWeight:700, margin:"0 0 12px"}}>Contact messages</h2>
+            {messages.length === 0 ? <p className="muted" style={{margin:0, fontSize:14}}>No messages yet.</p> : (
+              <div style={{display:"flex", flexDirection:"column", gap:12}}>
+                {messages.map((m: { name: string; email: string; subject: string | null; message: string }, i: number) => (
+                  <div key={i} style={{padding:12, background:"#0a1a17", border:"1px solid var(--line)", borderRadius:10}}>
+                    <div style={{fontWeight:700, fontSize:13}}>{m.name} <span className="muted" style={{fontWeight:400}}>(&lt;{m.email}&gt;)</span></div>
+                    <div style={{fontSize:13, color:"var(--brand)", margin:"2px 0"}}>{m.subject || "General"}</div>
+                    <div style={{fontSize:13, color:"var(--muted)"}}>{m.message}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="card">
+            <h2 style={{fontSize:18, fontWeight:700, margin:"0 0 12px"}}>Webhook events</h2>
+            {webhookEvents.length === 0 ? <p className="muted" style={{margin:0, fontSize:14}}>No webhook events yet.</p> : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Reference</th><th>Status</th><th>Signed</th><th>Received</th></tr></thead>
+                  <tbody>
+                    {webhookEvents.map((w: { reference: string | null; status: string | null; signature_valid: number; created_at: string }, i: number) => (
+                      <tr key={i}>
+                        <td style={{fontFamily:"ui-monospace,monospace", fontSize:12}}>{w.reference || "-"}</td>
+                        <td>{w.status}</td>
+                        <td>{w.signature_valid ? "Yes" : "No"}</td>
+                        <td className="muted" style={{fontSize:12}}>{new Date(w.created_at).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       </main>

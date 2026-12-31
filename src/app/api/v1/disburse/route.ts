@@ -1,13 +1,14 @@
 ﻿import { NextResponse } from "next/server";
 import getDb, { uid } from "@/lib/db";
 import { authenticateApiKey, unauthorized } from "@/lib/api-auth";
-import { disburse, normalizePhone, maskPhone, disburseFee, makeReference, mapProviderStatus } from "@/lib/settlo";
+import { disburse, normalizePhone, maskPhone, makeReference, mapProviderStatus } from "@/lib/settlo";
+import { getFeeSettings, calcPayout, getBalance } from "@/lib/fees";
 
 export async function POST(req: Request) {
   const auth = await authenticateApiKey(req);
   if ("error" in auth) return unauthorized(auth.error ?? "Unauthorized", auth.status);
 
-  let body: any;
+  let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return NextResponse.json({ status:"error", code:"INVALID_REQUEST", message:"Invalid JSON body." }, { status: 400 }); }
 
   const amount = Number(body.amount);
@@ -17,8 +18,8 @@ export async function POST(req: Request) {
   const note = body.note ? String(body.note) : null;
   const idempotencyKey = req.headers.get("idempotency-key") || "";
 
-  if (!Number.isFinite(amount) || amount < 1000 || amount > 1000000) {
-    return NextResponse.json({ status:"error", code:"INVALID_AMOUNT", message:"Amount must be between 1,000 and 1,000,000 TZS." }, { status: 400 });
+  if (!Number.isFinite(amount) || amount < 1000 || amount > 10000000) {
+    return NextResponse.json({ status:"error", code:"INVALID_AMOUNT", message:"Amount must be between 1,000 and 10,000,000 TZS." }, { status: 400 });
   }
   if (!phone) return NextResponse.json({ status:"error", code:"INVALID_PHONE", message:"phone is required." }, { status: 400 });
   if (!recipient_name) return NextResponse.json({ status:"error", code:"INVALID_REQUEST", message:"recipient_name is required." }, { status: 400 });
@@ -26,41 +27,35 @@ export async function POST(req: Request) {
 
   const db = await getDb();
   const existing = (await db.prepare("SELECT * FROM transactions WHERE user_id=? AND merchant_reference=? AND type='payout' LIMIT 1")
-    .get(auth.userId, merchant_reference || idempotencyKey)) as any;
+    .get(auth.userId, merchant_reference || idempotencyKey)) as Record<string, unknown> | undefined;
   if (existing) return NextResponse.json({ status:"success", message:"Existing disbursement returned (idempotent).", data: formatTx(existing) }, { status: 200 });
 
-  // balance check
-  const bal = (await db.prepare(
-    `SELECT COALESCE(SUM(CASE WHEN status='success' AND type='collection' THEN net_amount ELSE 0 END),0)
-      - COALESCE(SUM(CASE WHEN status IN ('success','pending','processing') AND type='payout' THEN amount ELSE 0 END),0) as available
-     FROM transactions WHERE user_id=?`
-  ).get(auth.userId)) as any;
-  const available = Number(bal.available || 0);
-  if (available < amount) {
-    return NextResponse.json({ status:"error", code:"INSUFFICIENT_BALANCE", message:`Insufficient available balance. Available: TZS ${available.toLocaleString()}.` }, { status: 402 });
+  const fees = await getFeeSettings();
+  const { fee, totalDeduct } = calcPayout(Math.round(amount), fees);
+  const bal = await getBalance(auth.userId);
+  if (bal.available < totalDeduct) {
+    return NextResponse.json({ status:"error", code:"INSUFFICIENT_BALANCE", message:`Insufficient available balance. Available: TZS ${bal.available.toLocaleString()}, required: TZS ${totalDeduct.toLocaleString()} (including fee TZS ${fee.toLocaleString()}).` }, { status: 402 });
   }
 
-  const fee = disburseFee(Math.round(amount));
-  const net = Math.round(amount) - fee;
   const normPhone = normalizePhone(phone);
   const reference = makeReference("GP-PAYOUT");
 
   let providerStatus = "pending";
   let providerReference: string | null = null;
-  let raw: any = null;
+  let raw: unknown = null;
   let httpOk = false;
   let providerMessage = "Disbursement submitted.";
   try {
     const r = await disburse({ amount: Math.round(amount), phone: normPhone, recipient_name, merchant_reference: merchant_reference || idempotencyKey, note: note || undefined, idempotencyKey });
     httpOk = r.ok;
     raw = r.data;
-    const d: any = r.data?.data || r.data || {};
-    providerReference = d.reference || d.transaction_id || d.id || reference;
+    const d = (r.data?.data || r.data || {}) as Record<string, unknown>;
+    providerReference = String(d.reference || d.transaction_id || d.id || reference);
     providerStatus = mapProviderStatus(d.status || r.data?.status || (r.ok ? "pending" : "failed"));
     providerMessage = (r.data?.message as string) || providerMessage;
     if (!r.ok && providerStatus === "pending") providerStatus = "failed";
-  } catch (e: any) {
-    raw = { error: String(e?.message || e) };
+  } catch (e: unknown) {
+    raw = { error: e instanceof Error ? e.message : String(e) };
     providerStatus = "failed";
     providerMessage = "Could not reach payment provider.";
   }
@@ -70,13 +65,13 @@ export async function POST(req: Request) {
   await db.prepare(
     `INSERT INTO transactions (id,user_id,type,channel,reference,merchant_reference,amount,fee,net_amount,currency,phone,customer_name,status,provider_reference,note,raw_response,created_at,updated_at)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-  ).run(id, auth.userId, "payout", "mobile_money", providerReference || reference, merchant_reference || idempotencyKey, Math.round(amount), fee, net, "TZS", normPhone, recipient_name, providerStatus, providerReference || null, note, JSON.stringify(raw).slice(0,20000), now, now);
+  ).run(id, auth.userId, "payout", "mobile_money", providerReference || reference, merchant_reference || idempotencyKey, Math.round(amount), fee, Math.round(amount), "TZS", normPhone, recipient_name, providerStatus, providerReference || null, note, JSON.stringify(raw).slice(0,20000), now, now);
 
-  const tx = (await db.prepare("SELECT * FROM transactions WHERE id=?").get(id)) as any;
+  const tx = (await db.prepare("SELECT * FROM transactions WHERE id=?").get(id)) as Record<string, unknown>;
   return NextResponse.json({ status: httpOk || providerStatus !== "failed" ? "success" : "error", message: providerMessage, data: formatTx(tx) }, { status: httpOk ? 202 : 502 });
 }
 
-function formatTx(t: any) {
+function formatTx(t: Record<string, unknown>) {
   return {
     reference: t.reference,
     merchant_reference: t.merchant_reference,
@@ -86,7 +81,7 @@ function formatTx(t: any) {
     net_amount: t.net_amount,
     currency: t.currency,
     recipient_name: t.customer_name,
-    phone: maskPhone(t.phone||""),
+    phone: maskPhone(String(t.phone || "")),
     provider: "GloboPay/Settlo",
     provider_reference: t.provider_reference,
     note: t.note,
@@ -94,4 +89,3 @@ function formatTx(t: any) {
     updated_at: t.updated_at,
   };
 }
-

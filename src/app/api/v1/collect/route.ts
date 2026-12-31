@@ -8,7 +8,7 @@ export async function POST(req: Request) {
   const auth = await authenticateApiKey(req);
   if ("error" in auth) return unauthorized(auth.error ?? "Unauthorized", auth.status);
 
-  let body: any;
+  let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return NextResponse.json({ status:"error", code:"INVALID_REQUEST", message:"Invalid JSON body." }, { status: 400 }); }
 
   const amount = Number(body.amount);
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
 
   const db = await getDb();
   const existing = (await db.prepare("SELECT * FROM transactions WHERE user_id=? AND merchant_reference=? AND type='collection' ORDER BY created_at DESC LIMIT 1")
-    .get(auth.userId, merchant_reference || idempotencyKey)) as any;
+    .get(auth.userId, merchant_reference || idempotencyKey)) as Record<string, unknown> | undefined;
   if (existing) {
     return NextResponse.json({ status:"success", message:"Existing transaction returned (idempotent).", data: formatTx(existing) }, { status: 200 });
   }
@@ -40,20 +40,20 @@ export async function POST(req: Request) {
 
   let providerStatus = "pending";
   let providerReference: string | null = null;
-  let raw: any = null;
+  let raw: unknown = null;
   let httpOk = false;
   let providerMessage = "Payment request sent to the customer. Await confirmation.";
   try {
     const r = await collect({ amount: Math.round(amount), phone: normPhone, customer_name, customer_email: customer_email || undefined, merchant_reference: merchant_reference || idempotencyKey, description: description || undefined, idempotencyKey });
     httpOk = r.ok;
     raw = r.data;
-    const d: any = r.data?.data || r.data || {};
-    providerReference = d.reference || d.transaction_id || d.id || d.provider_reference || reference;
+    const d = (r.data?.data || r.data || {}) as Record<string, unknown>;
+    providerReference = String(d.reference || d.transaction_id || d.id || d.provider_reference || reference);
     providerStatus = mapProviderStatus(d.status || r.data?.status || (r.ok ? "pending" : "failed"));
     providerMessage = (r.data?.message as string) || providerMessage;
     if (!r.ok && providerStatus === "pending") providerStatus = "failed";
-  } catch (e: any) {
-    raw = { error: String(e?.message || e) };
+  } catch (e: unknown) {
+    raw = { error: e instanceof Error ? e.message : String(e) };
     providerStatus = "failed";
     providerMessage = "Could not reach payment provider. Please try again.";
   }
@@ -65,11 +65,11 @@ export async function POST(req: Request) {
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
   ).run(id, auth.userId, "collection", "mobile_money", providerReference || reference, merchant_reference || idempotencyKey, Math.round(amount), fee, net, "TZS", normPhone, customer_name, customer_email, providerStatus, providerReference || null, description, JSON.stringify(raw).slice(0, 20000), now, now);
 
-  const tx = (await db.prepare("SELECT * FROM transactions WHERE id=?").get(id)) as any;
+  const tx = (await db.prepare("SELECT * FROM transactions WHERE id=?").get(id)) as Record<string, unknown>;
   return NextResponse.json({ status: httpOk || providerStatus !== "failed" ? "success" : "error", message: providerMessage, data: formatTx(tx) }, { status: httpOk ? 202 : 502 });
 }
 
-function formatTx(t: any) {
+function formatTx(t: Record<string, unknown>) {
   return {
     reference: t.reference,
     merchant_reference: t.merchant_reference,
@@ -80,7 +80,7 @@ function formatTx(t: any) {
     fee: t.fee,
     net_amount: t.net_amount,
     currency: t.currency,
-    phone: maskPhone(t.phone || ""),
+    phone: maskPhone(String(t.phone || "")),
     provider: "GloboPay/Settlo",
     provider_reference: t.provider_reference,
     created_at: t.created_at,
