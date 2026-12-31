@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Logo } from "@/components/logo";
+import { PasswordInput } from "@/components/password-input";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -44,7 +45,7 @@ export default function LoginPage() {
             </div>
             <div className="input-row">
               <label htmlFor="password">Password</label>
-              <input id="password" type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Your password" required />
+              <PasswordInput id="password" value={password} onChange={setPassword} placeholder="Your password" />
             </div>
             <button className="btn btn-primary" style={{width:"100%", marginTop:6}} type="submit" disabled={loading}>
               {loading ? "Signing in..." : "Sign in"}

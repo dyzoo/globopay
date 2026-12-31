@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Logo } from "@/components/logo";
+import { PasswordInput } from "@/components/password-input";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -93,12 +94,12 @@ export default function RegisterPage() {
                 </div>
                 <div className="input-row">
                   <label htmlFor="password">Password *</label>
-                  <input id="password" type="password" value={form.password} onChange={e=>set("password",e.target.value)} placeholder="At least 10 characters" required />
+                  <PasswordInput id="password" value={form.password} onChange={v=>set("password",v)} placeholder="At least 10 characters" />
                   <div className="input-hint">Use at least 10 characters, including letters and numbers.</div>
                 </div>
                 <div className="input-row">
                   <label htmlFor="confirm">Confirm password *</label>
-                  <input id="confirm" type="password" value={form.confirm} onChange={e=>set("confirm",e.target.value)} placeholder="Re-enter your password" required />
+                  <PasswordInput id="confirm" value={form.confirm} onChange={v=>set("confirm",v)} placeholder="Re-enter your password" />
                 </div>
                 <button className="btn btn-primary" style={{width:"100%", marginTop:8}} type="submit">Continue</button>
               </>
