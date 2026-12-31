@@ -3,6 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import getDb, { uid } from "@/lib/db";
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { CopyButton } from "@/components/copy-button";
 
 function hashKey(key: string) {
   return crypto.createHash("sha256").update(key).digest("hex");
@@ -50,68 +51,77 @@ async function saveWebhook(formData: FormData) {
   revalidatePath("/dashboard/developers");
 }
 
-export default async function DevelopersPage() {
+function fmtDate(v: string) {
+  return new Date(v).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+export default async function DevelopersPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const user = await getSessionUser();
   if (!user) redirect("/login");
+  const sp = await searchParams;
   const db = await getDb();
   const keys = (await db.prepare("SELECT id,name,key_prefix,key_plain,created_at,revoked_at FROM api_keys WHERE user_id=? ORDER BY created_at DESC").all(user.id)) as { id: string; name: string; key_prefix: string; key_plain: string | null; created_at: string; revoked_at: string | null }[];
   const full = (await db.prepare("SELECT webhook_url, webhook_secret FROM users WHERE id=?").get(user.id)) as { webhook_url?: string | null; webhook_secret?: string | null } | undefined;
 
   return (
     <div>
-      <div style={{marginBottom:22}}>
-        <h1 style={{fontSize:28, fontWeight:800, margin:"0 0 6px", letterSpacing:"-0.02em"}}>Developers</h1>
-        <p className="muted" style={{margin:0}}>Manage your API keys, webhook endpoint, and integrate GloboPay into your product.</p>
+      <div className="dash-page-head">
+        <div style={{ minWidth: 0 }}>
+          <h1 className="dash-title">Developers</h1>
+          <p className="dash-subtitle">Manage your API keys, webhook endpoint, and integrate GloboPay into your product.</p>
+        </div>
       </div>
 
       {user.status !== "approved" && (
-        <div style={{background:"#3a2f12", border:"1px solid #6b5620", color:"#fcd34d", padding:"16px 18px", borderRadius:12, marginBottom:22, lineHeight:1.7}}>
+        <div style={{ background: "#3a2f12", border: "1px solid #6b5620", color: "#fcd34d", padding: "14px 16px", borderRadius: 12, marginBottom: 20, lineHeight: 1.7, fontSize: 14 }}>
           <strong>API keys are available after approval.</strong> Your business is still under review. Once approved, you can generate live API keys here.
         </div>
       )}
 
-      <div className="grid-2" style={{marginBottom:24}}>
+      <div className="grid-2" style={{ marginBottom: 20 }}>
         <div className="card">
-          <h3 style={{margin:"0 0 10px", fontSize:18, fontWeight:700}}>Create an API key</h3>
-          <p className="muted" style={{fontSize:14, lineHeight:1.7, margin:"0 0 16px"}}>Keys are secret. Store them on your server and never expose them in browser or mobile code.</p>
+          <h3 className="dash-card-title">Create an API key</h3>
+          <p className="muted" style={{ fontSize: 14, lineHeight: 1.7, margin: "0 0 16px" }}>Keys are secret. Store them on your server and never expose them in browser or mobile code.</p>
           <form action={createKey}>
             <div className="input-row">
               <label htmlFor="name">Key name</label>
               <input id="name" name="name" placeholder="e.g. Production server" />
             </div>
-            <button className="btn btn-primary" type="submit" disabled={user.status !== "approved"}>Generate API key</button>
+            <button className="btn btn-primary dash-full-btn" type="submit" disabled={user.status !== "approved"}>Generate API key</button>
           </form>
         </div>
-        <div className="card">
-          <h3 style={{margin:"0 0 10px", fontSize:18, fontWeight:700}}>Quick start</h3>
-          <div className="code-block" style={{fontSize:12}}>
+        <div className="card" style={{ minWidth: 0 }}>
+          <h3 className="dash-card-title">Quick start</h3>
+          <div className="code-block dash-code" style={{ fontSize: 12 }}>
             <div className="m"># Create a collection</div>
-            <div><span className="k">curl</span> -X POST {process.env.APP_URL || "https://globopay.co.tz"}/api/v1/collect \</div>
+            <div style={{ overflowWrap: "anywhere" }}><span className="k">curl</span> -X POST {(process.env.APP_URL || "https://globopay.co.tz").replace(/\/$/, "")}/api/v1/collect \</div>
             <div>  -H <span className="s">&quot;Authorization: Bearer gp_live_...&quot;</span> \</div>
             <div>  -H <span className="s">&quot;Idempotency-Key: order-001&quot;</span> \</div>
-            <div>  -d <span className="s">&apos;{"{ \"amount\":5000, \"phone\":\"255712345678\", \"customer_name\":\"Asha\" }"}&apos;</span></div>
+            <div style={{ overflowWrap: "anywhere" }}>  -d <span className="s">&apos;{"{ \"amount\":5000, \"phone\":\"255712345678\", \"customer_name\":\"Asha\" }"}&apos;</span></div>
           </div>
-          <a href="/docs" style={{display:"inline-block", marginTop:14, color:"var(--brand)", fontWeight:700, fontSize:14}}>Full API reference →</a>
+          <a href="/docs" className="dash-inline-link">Full API reference &rarr;</a>
         </div>
       </div>
 
-      <div className="card" style={{marginBottom:24}}>
-        <h3 style={{margin:"0 0 8px", fontSize:18, fontWeight:700}}>Webhook endpoint</h3>
-        <p className="muted" style={{fontSize:14, lineHeight:1.7, margin:"0 0 16px"}}>
+      <div className="card" style={{ marginBottom: 20 }}>
+        <h3 className="dash-card-title">Webhook endpoint</h3>
+        <p className="muted" style={{ fontSize: 14, lineHeight: 1.7, margin: "0 0 16px" }}>
           Receive <code>payment.updated</code> and <code>payout.updated</code> events on your server. Verify the <code>X-GloboPay-Signature</code> header using your webhook secret.
         </p>
-        <form action={saveWebhook} style={{maxWidth:640}}>
+        {sp.error === "url" && <div className="form-error">Please enter a valid URL starting with https:// (or http://).</div>}
+        <form action={saveWebhook} style={{ maxWidth: 640 }}>
           <div className="input-row">
             <label htmlFor="webhook_url">Endpoint URL</label>
-            <input id="webhook_url" name="webhook_url" defaultValue={full?.webhook_url || ""} placeholder="https://your-domain.co.tz/webhooks/globopay" />
+            <input id="webhook_url" name="webhook_url" type="url" inputMode="url" autoCapitalize="none" defaultValue={full?.webhook_url || ""} placeholder="https://your-domain.co.tz/webhooks/globopay" />
           </div>
           <div className="input-row">
             <label>Webhook secret</label>
-            <div style={{fontFamily:"ui-monospace,monospace", fontSize:13, color:"var(--text)", marginBottom:8}}>
-              {full?.webhook_secret || <span className="muted">No secret generated yet</span>}
+            <div className="dash-secret-box">
+              <span className="dash-secret-text">{full?.webhook_secret || <span className="muted">No secret generated yet</span>}</span>
+              {full?.webhook_secret && <CopyButton text={full.webhook_secret} label="Copy secret" className="btn btn-ghost btn-sm" />}
             </div>
           </div>
-          <div style={{display:"flex", gap:10, flexWrap:"wrap"}}>
+          <div className="dash-action-row">
             <button className="btn btn-primary btn-sm" type="submit">Save endpoint</button>
             <button className="btn btn-outline btn-sm" type="submit" name="generate_secret" value="1">Generate new secret</button>
           </div>
@@ -119,35 +129,65 @@ export default async function DevelopersPage() {
       </div>
 
       <div className="card">
-        <h3 style={{margin:"0 0 8px", fontSize:18, fontWeight:700}}>Your API keys</h3>
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Name</th><th>Key</th><th>Created</th><th>Status</th><th></th></tr></thead>
-            <tbody>
-              {keys.length === 0 ? (
-                <tr><td colSpan={5} className="muted" style={{padding:"28px 12px", textAlign:"center"}}>No API keys yet.</td></tr>
-              ) : keys.map(k => (
-                <tr key={k.id}>
-                  <td style={{fontWeight:600}}>{k.name}</td>
-                  <td style={{fontFamily:"ui-monospace,monospace", fontSize:12}}>
-                    {k.revoked_at ? <span className="muted">{k.key_prefix}</span> : <span>{k.key_plain}</span>}
-                    {!k.revoked_at && <div className="muted" style={{fontSize:11, marginTop:4}}>Copy this key now and store it safely.</div>}
-                  </td>
-                  <td className="muted" style={{fontSize:12}}>{new Date(k.created_at).toLocaleString()}</td>
-                  <td>{k.revoked_at ? <span className="pill gray">revoked</span> : <span className="pill green">active</span>}</td>
-                  <td>
-                    {!k.revoked_at && (
-                      <form action={revokeKey}>
-                        <input type="hidden" name="id" value={k.id} />
-                        <button className="btn btn-ghost btn-sm" type="submit" style={{color:"#fca5a5"}}>Revoke</button>
-                      </form>
-                    )}
-                  </td>
-                </tr>
+        <h3 className="dash-card-title">Your API keys</h3>
+        {keys.length === 0 ? (
+          <div className="muted dash-empty">No API keys yet.</div>
+        ) : (
+          <>
+            <div className="dash-mobile-list">
+              {keys.map((k) => (
+                <div key={k.id} className="dash-m-card">
+                  <div className="dash-m-row">
+                    <span className="dash-m-title">{k.name}</span>
+                    {k.revoked_at ? <span className="pill gray">revoked</span> : <span className="pill green">active</span>}
+                  </div>
+                  <div className="dash-key-box">
+                    <code className="dash-mono" style={{ overflowWrap: "anywhere", wordBreak: "break-all", fontSize: 12, flex: 1, minWidth: 0 }}>
+                      {k.revoked_at || !k.key_plain ? k.key_prefix : k.key_plain}
+                    </code>
+                  </div>
+                  <div className="dash-m-sub">
+                    <span>Created {fmtDate(k.created_at)}</span>
+                    {!k.revoked_at && k.key_plain && <CopyButton text={k.key_plain} label="Copy key" />}
+                  </div>
+                  {!k.revoked_at && (
+                    <form action={revokeKey} style={{ marginTop: 10 }}>
+                      <input type="hidden" name="id" value={k.id} />
+                      <button className="btn btn-outline btn-sm dash-full-btn" type="submit" style={{ color: "#fca5a5", borderColor: "#6b2a2a" }}>Revoke key</button>
+                    </form>
+                  )}
+                </div>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </div>
+
+            <div className="table-wrap dash-table">
+              <table>
+                <thead><tr><th>Name</th><th>Key</th><th>Created</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                  {keys.map((k) => (
+                    <tr key={k.id}>
+                      <td style={{ fontWeight: 600 }}>{k.name}</td>
+                      <td style={{ fontFamily: "ui-monospace,monospace", fontSize: 12, minWidth: 260, overflowWrap: "anywhere" }}>
+                        {k.revoked_at || !k.key_plain ? <span className="muted">{k.key_prefix}</span> : <span style={{ wordBreak: "break-all" }}>{k.key_plain}</span>}
+                        {!k.revoked_at && k.key_plain && <div style={{ marginTop: 4 }}><CopyButton text={k.key_plain} label="Copy key" className="btn btn-ghost btn-sm" /></div>}
+                      </td>
+                      <td className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{fmtDate(k.created_at)}</td>
+                      <td>{k.revoked_at ? <span className="pill gray">revoked</span> : <span className="pill green">active</span>}</td>
+                      <td>
+                        {!k.revoked_at && (
+                          <form action={revokeKey}>
+                            <input type="hidden" name="id" value={k.id} />
+                            <button className="btn btn-ghost btn-sm" type="submit" style={{ color: "#fca5a5" }}>Revoke</button>
+                          </form>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

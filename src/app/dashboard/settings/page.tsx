@@ -54,51 +54,53 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
   return (
     <div>
-      <div style={{marginBottom:22}}>
-        <h1 style={{fontSize:28, fontWeight:800, margin:"0 0 6px", letterSpacing:"-0.02em"}}>Settings</h1>
-        <p className="muted" style={{margin:0}}>Manage your account and business details.</p>
+      <div className="dash-page-head">
+        <div style={{ minWidth: 0 }}>
+          <h1 className="dash-title">Settings</h1>
+          <p className="dash-subtitle">Manage your account and business details.</p>
+        </div>
       </div>
 
       {savedMsg && <div className="form-success">{savedMsg}</div>}
       {errorMsg && <div className="form-error">{errorMsg}</div>}
 
-      <div className="grid-2">
+      <div className="grid-2 settings-grid">
         <div className="card">
-          <h3 style={{margin:"0 0 16px", fontSize:18, fontWeight:700}}>Business profile</h3>
+          <h3 className="dash-card-title">Business profile</h3>
           <form action={updateProfile}>
             <div className="input-row">
               <label htmlFor="name">Full name</label>
-              <input id="name" name="name" defaultValue={full.name || ""} required />
+              <input id="name" name="name" autoComplete="name" defaultValue={full.name || ""} required />
             </div>
             <div className="input-row">
               <label htmlFor="email">Email (read-only)</label>
-              <input id="email" defaultValue={full.email || ""} disabled />
+              <input id="email" type="email" defaultValue={full.email || ""} disabled />
             </div>
             <div className="input-row">
               <label htmlFor="phone">Registered phone number (receives OTP)</label>
-              <input id="phone" name="phone" defaultValue={full.phone || ""} required />
+              <input id="phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" defaultValue={full.phone || ""} required />
             </div>
             <div className="input-row">
               <label htmlFor="payout_phone">Payout phone number (receives payouts)</label>
-              <input id="payout_phone" name="payout_phone" defaultValue={full.payout_phone || ""} placeholder="07XXXXXXXX" />
+              <input id="payout_phone" name="payout_phone" type="tel" inputMode="tel" defaultValue={full.payout_phone || ""} placeholder="07XXXXXXXX" />
               <div className="input-hint">Default destination for payouts. OTP confirmation is sent to your registered phone.</div>
             </div>
             <div className="input-row">
               <label htmlFor="business_name">Business name</label>
-              <input id="business_name" name="business_name" defaultValue={full.business_name || ""} />
+              <input id="business_name" name="business_name" autoComplete="organization" defaultValue={full.business_name || ""} />
             </div>
             <div className="input-row">
               <label htmlFor="business_address">Business address</label>
-              <input id="business_address" name="business_address" defaultValue={full.business_address || ""} />
+              <input id="business_address" name="business_address" autoComplete="street-address" defaultValue={full.business_address || ""} />
             </div>
-            <button className="btn btn-primary" type="submit">Save changes</button>
+            <button className="btn btn-primary dash-full-btn" type="submit">Save changes</button>
           </form>
         </div>
 
-        <div style={{display:"flex", flexDirection:"column", gap:24}}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }}>
           <div className="card">
-            <h3 style={{margin:"0 0 16px", fontSize:18, fontWeight:700}}>Account status</h3>
-            <div style={{display:"flex", flexDirection:"column", gap:0}}>
+            <h3 className="dash-card-title">Account status</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
               {[
                 ["Status", full.status],
                 ["Role", full.role],
@@ -107,27 +109,27 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 ["BRELA", full.brela || "-"],
                 ["NIDA", full.nida || "-"],
               ].map(([k,v]) => (
-                <div key={k as string} style={{display:"flex", justifyContent:"space-between", gap:16, padding:"10px 0", borderBottom:"1px solid var(--line)", fontSize:14}}>
-                  <span className="muted">{k as string}</span>
-                  <span style={{fontWeight:600, textTransform: k==="Status"||k==="Role" ? "capitalize" : "none"}}>{v as string}</span>
+                <div key={k as string} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "10px 0", borderBottom: "1px solid var(--line)", fontSize: 14 }}>
+                  <span className="muted" style={{ flexShrink: 0 }}>{k as string}</span>
+                  <span style={{ fontWeight: 600, textAlign: "right", minWidth: 0, overflowWrap: "anywhere", textTransform: k === "Status" || k === "Role" ? "capitalize" : "none" }}>{v as string}</span>
                 </div>
               ))}
             </div>
           </div>
 
           <div className="card">
-            <h3 style={{margin:"0 0 16px", fontSize:18, fontWeight:700}}>Change password</h3>
+            <h3 className="dash-card-title">Change password</h3>
             <form action={updatePassword}>
               <div className="input-row">
                 <label htmlFor="current">Current password</label>
-                <input id="current" name="current" type="password" required />
+                <input id="current" name="current" type="password" autoComplete="current-password" required />
               </div>
               <div className="input-row">
                 <label htmlFor="next">New password</label>
-                <input id="next" name="next" type="password" required />
+                <input id="next" name="next" type="password" autoComplete="new-password" required minLength={10} />
                 <div className="input-hint">At least 10 characters, including letters and numbers.</div>
               </div>
-              <button className="btn btn-outline" type="submit">Update password</button>
+              <button className="btn btn-outline dash-full-btn" type="submit">Update password</button>
             </form>
           </div>
         </div>

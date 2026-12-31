@@ -4,19 +4,19 @@ import { useState } from "react";
 export function BalanceCard({ balance }: { balance: number }) {
   const [show, setShow] = useState(false);
   return (
-    <div className="card">
-      <div style={{display:"flex", justifyContent:"space-between", alignItems:"flex-start", gap:12}}>
-        <div>
-          <div className="stat-label">Available balance</div>
-          <div className="stat-value" style={{letterSpacing: show ? undefined : "0.04em"}}>
-            {show ? `TZS ${Number(balance||0).toLocaleString()}` : "TZS ••••••"}
-          </div>
-          <div className="muted" style={{fontSize:12, marginTop:8}}>Net available (after fees & payouts)</div>
-        </div>
-        <button onClick={() => setShow(s=>!s)} className="btn btn-ghost btn-sm" style={{border:"1px solid var(--line)", whiteSpace:"nowrap"}}>
+    <div className="card dash-stat-card dash-balance-card">
+      <div className="dash-balance-top">
+        <span className="stat-label dash-balance-label">Available balance</span>
+        <button onClick={() => setShow((s) => !s)} className="dash-show-btn" type="button" aria-label={show ? "Hide balance" : "Show balance"}>
           {show ? "Hide" : "Show"}
         </button>
       </div>
+      <div className="stat-value dash-stat-value" style={{ letterSpacing: show ? undefined : "0.02em" }}>
+        {show ? (
+          <><span className="dash-currency">TZS</span>{Number(balance || 0).toLocaleString()}</>
+        ) : "TZS \u2022\u2022\u2022\u2022\u2022"}
+      </div>
+      <div className="muted dash-stat-sub">Net after fees &amp; payouts</div>
     </div>
   );
 }
